@@ -1,4 +1,21 @@
 $defs:
+  dead_letter_config:
+    description: DeadLetterConfig configures the dead-letter topic used when message_marking.on_permanent_error
+      is dead_letter. The producer connects with the receiver's client settings.
+    type: object
+    properties:
+      producer:
+        description: Producer holds the producer settings for the dead-letter topic.
+        $ref: /pkg/kafka/configkafka.producer_config
+      timeout:
+        description: Timeout bounds how long producing one record may take, including
+          retries. A record whose produce fails is not marked. Must be at least 1s.
+        type: string
+        format: duration
+      topic:
+        description: Topic is the topic that permanently failed records are produced
+          to. When empty, the source topic name with a ".dlq" suffix is used.
+        type: string
   header_extraction:
     type: object
     properties:
@@ -127,6 +144,10 @@ $defs:
 description: Config defines configuration for Kafka receiver.
 type: object
 properties:
+  dead_letter:
+    description: DeadLetter configures where records are produced when message_marking.on_permanent_error
+      is set to dead_letter.
+    $ref: dead_letter_config
   error_backoff:
     description: ErrorBackoff controls backoff/retry behavior when the next consumer
       returns an error.

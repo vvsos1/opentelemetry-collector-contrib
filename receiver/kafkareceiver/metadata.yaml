@@ -120,6 +120,16 @@ telemetry:
         value_type: int
         async: true
       attributes: [topic, partition]
+    kafka_receiver_dead_letter_produce_failed:
+      enabled: true
+      description: Number of failed attempts to produce a record to the dead-letter topic.
+      extended_documentation: A record whose produce fails is not marked, regardless of message_marking.on_error. It is retried after error_backoff, or its partition is paused when error_backoff is disabled.
+      stability: development
+      unit: "{record}"
+      sum:
+        value_type: int
+        monotonic: true
+      attributes: [topic, partition]
     kafka_receiver_latency:
       enabled: true
       stability: deprecated
@@ -228,6 +238,16 @@ telemetry:
         value_type: int
         monotonic: true
       attributes: [node_id, topic, partition, outcome]
+    kafka_receiver_records_dead_lettered:
+      enabled: true
+      description: Number of records produced to the dead-letter topic after a permanent processing failure.
+      extended_documentation: Counted once per Kafka record when message_marking.on_permanent_error is dead_letter and the produce to the dead-letter topic succeeds. These records are marked and are not counted in kafka_receiver_records_dropped.
+      stability: development
+      unit: "{record}"
+      sum:
+        value_type: int
+        monotonic: true
+      attributes: [topic, partition]
     kafka_receiver_records_delay:
       enabled: true
       optional: true

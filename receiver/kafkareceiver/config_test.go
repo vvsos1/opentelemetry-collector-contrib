@@ -115,6 +115,28 @@ func TestLoadConfig(t *testing.T) {
 			}(),
 		},
 		{
+			name: "kafka/message_marking_dead_letter",
+			expected: func() *Config {
+				cfg := NewFactory().CreateDefaultConfig().(*Config)
+				cfg.MessageMarking = MessageMarking{
+					After:                      true,
+					OnPermanentErrorDeadLetter: true,
+				}
+				cfg.DeadLetter.Topic = "failed_records"
+				cfg.DeadLetter.Timeout = 5 * time.Second
+				cfg.DeadLetter.Producer.Compression = "zstd"
+				return cfg
+			}(),
+		},
+		{
+			name:        "kafka/message_marking_dead_letter_without_after",
+			expectedErr: "message_marking.on_permanent_error dead_letter requires message_marking.after to be true",
+		},
+		{
+			name:        "kafka/message_marking_dead_letter_short_timeout",
+			expectedErr: "dead_letter.timeout must be at least 1s",
+		},
+		{
 			name: "kafka/regex_topic_with_exclusion",
 			expected: func() *Config {
 				cfg := NewFactory().CreateDefaultConfig().(*Config)

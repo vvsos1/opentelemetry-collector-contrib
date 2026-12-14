@@ -34,6 +34,7 @@ type TelemetryBuilder struct {
 	KafkaReceiverBytes                       metric.Int64Counter
 	KafkaReceiverBytesUncompressed           metric.Int64Counter
 	KafkaReceiverCurrentOffset               metric.Int64ObservableGauge
+	KafkaReceiverDeadLetterProduceFailed     metric.Int64Counter
 	KafkaReceiverLatency                     metric.Int64Histogram
 	KafkaReceiverMessages                    metric.Int64Counter
 	KafkaReceiverOffsetLag                   metric.Int64ObservableGauge
@@ -45,6 +46,7 @@ type TelemetryBuilder struct {
 	KafkaReceiverReadLatency                 metric.Float64Histogram
 	KafkaReceiverRecordProcessingDuration    metric.Float64Histogram
 	KafkaReceiverRecords                     metric.Int64Counter
+	KafkaReceiverRecordsDeadLettered         metric.Int64Counter
 	KafkaReceiverRecordsDelay                metric.Float64Histogram
 	KafkaReceiverRecordsDropped              metric.Int64Counter
 	KafkaReceiverUnmarshalFailedLogRecords   metric.Int64Counter
@@ -180,6 +182,12 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 		metric.WithUnit("1"),
 	)
 	errs = errors.Join(errs, err)
+	builder.KafkaReceiverDeadLetterProduceFailed, err = builder.meter.Int64Counter(
+		"otelcol_kafka_receiver_dead_letter_produce_failed",
+		metric.WithDescription("Number of failed attempts to produce a record to the dead-letter topic. [Development]"),
+		metric.WithUnit("{record}"),
+	)
+	errs = errors.Join(errs, err)
 	builder.KafkaReceiverLatency, err = builder.meter.Int64Histogram(
 		"otelcol_kafka_receiver_latency",
 		metric.WithDescription("The time it took in ms to receive a batch of messages. [Deprecated]"),
@@ -245,6 +253,12 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 	builder.KafkaReceiverRecords, err = builder.meter.Int64Counter(
 		"otelcol_kafka_receiver_records",
 		metric.WithDescription("The number of received records. [Development]"),
+		metric.WithUnit("{record}"),
+	)
+	errs = errors.Join(errs, err)
+	builder.KafkaReceiverRecordsDeadLettered, err = builder.meter.Int64Counter(
+		"otelcol_kafka_receiver_records_dead_lettered",
+		metric.WithDescription("Number of records produced to the dead-letter topic after a permanent processing failure. [Development]"),
 		metric.WithUnit("{record}"),
 	)
 	errs = errors.Join(errs, err)

@@ -124,6 +124,23 @@ Reported only for currently assigned partitions after processing at least one re
 | topic | The Kafka topic. | Any Str | - |
 | partition | The Kafka topic partition. | Any Int | - |
 
+### otelcol_kafka_receiver_dead_letter_produce_failed
+
+Number of failed attempts to produce a record to the dead-letter topic.
+
+A record whose produce fails is not marked, regardless of message_marking.on_error. It is retried after error_backoff, or its partition is paused when error_backoff is disabled.
+
+| Unit | Metric Type | Value Type | Monotonic | Stability |
+| ---- | ----------- | ---------- | --------- | --------- |
+| {record} | Sum | Int | true | Development |
+
+#### Attributes
+
+| Name | Description | Values | Semantic Convention |
+| ---- | ----------- | ------ | ------------------- |
+| topic | The Kafka topic. | Any Str | - |
+| partition | The Kafka topic partition. | Any Int | - |
+
 ### otelcol_kafka_receiver_latency
 
 The time it took in ms to receive a batch of messages.
@@ -299,6 +316,23 @@ The number of received records.
 | topic | The Kafka topic. | Any Str | - |
 | partition | The Kafka topic partition. | Any Int | - |
 | outcome | The operation outcome. | Str: ``success``, ``failure`` | - |
+
+### otelcol_kafka_receiver_records_dead_lettered
+
+Number of records produced to the dead-letter topic after a permanent processing failure.
+
+Counted once per Kafka record when message_marking.on_permanent_error is dead_letter and the produce to the dead-letter topic succeeds. These records are marked and are not counted in kafka_receiver_records_dropped.
+
+| Unit | Metric Type | Value Type | Monotonic | Stability |
+| ---- | ----------- | ---------- | --------- | --------- |
+| {record} | Sum | Int | true | Development |
+
+#### Attributes
+
+| Name | Description | Values | Semantic Convention |
+| ---- | ----------- | ------ | ------------------- |
+| topic | The Kafka topic. | Any Str | - |
+| partition | The Kafka topic partition. | Any Int | - |
 
 ### otelcol_kafka_receiver_records_delay
 

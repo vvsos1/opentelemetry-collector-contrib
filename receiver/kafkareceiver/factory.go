@@ -5,6 +5,7 @@ package kafkareceiver // import "github.com/open-telemetry/opentelemetry-collect
 
 import (
 	"context"
+	"time"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/consumer"
@@ -74,6 +75,18 @@ func createDefaultConfig() component.Config {
 		HeaderExtraction: HeaderExtraction{
 			ExtractHeaders: false,
 		},
+		DeadLetter: newDefaultDeadLetterConfig(),
+	}
+}
+
+func newDefaultDeadLetterConfig() DeadLetterConfig {
+	producer := configkafka.NewDefaultProducerConfig()
+	// A dead-lettered record is marked once the produce succeeds, so wait for
+	// every in-sync replica by default.
+	producer.RequiredAcks = configkafka.WaitForAll
+	return DeadLetterConfig{
+		Timeout:  10 * time.Second,
+		Producer: producer,
 	}
 }
 

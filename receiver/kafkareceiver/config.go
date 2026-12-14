@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/configretry"
@@ -51,9 +52,24 @@ type Config struct {
 
 	// Telemetry controls optional telemetry configuration.
 	Telemetry TelemetryConfig `mapstructure:"telemetry"`
+
+	// DeadLetter configures where records are produced when
+	// message_marking.on_permanent_error is set to dead_letter.
+	DeadLetter DeadLetterConfig `mapstructure:"dead_letter"`
 }
 
 func (c *Config) Unmarshal(conf *confmap.Conf) error {
+	// on_permanent_error also accepts "dead_letter", which the bool field cannot
+	// hold. Merge in place, since a new Conf would call this method again.
+	if v, ok := conf.Get("message_marking::on_permanent_error").(string); ok && v == onPermanentErrorDeadLetter {
+		if err := conf.Merge(confmap.NewFromStringMap(map[string]any{
+			"message_marking": map[string]any{"on_permanent_error": false},
+		})); err != nil {
+			return err
+		}
+		c.MessageMarking.OnPermanentErrorDeadLetter = true
+	}
+
 	if err := conf.Unmarshal(c); err != nil {
 		return err
 	}
@@ -96,6 +112,15 @@ func (c *Config) Validate() error {
 	}
 	if err := validateExcludeTopic("profiles", c.Profiles.Topics, c.Profiles.ExcludeTopics); err != nil {
 		return err
+	}
+	if c.MessageMarking.OnPermanentErrorDeadLetter {
+		if !c.MessageMarking.After {
+			return errors.New("message_marking.on_permanent_error dead_letter requires message_marking.after to be true")
+		}
+		// franz-go rejects a record delivery timeout below one second.
+		if c.DeadLetter.Timeout < time.Second {
+			return errors.New("dead_letter.timeout must be at least 1s")
+		}
 	}
 	if c.PartitionProcessing.Independent {
 		if c.PartitionProcessing.MaxPrefetch.Batches <= 0 {
@@ -203,6 +228,39 @@ type MessageMarking struct {
 	// with both kinds of failure also require OnError. It has no effect if After
 	// is false and defaults to the value of OnError.
 	OnPermanentError bool `mapstructure:"on_permanent_error"`
+
+	// OnPermanentErrorDeadLetter is set when on_permanent_error is "dead_letter".
+	// Records with only permanent failures are then produced to the dead-letter
+	// topic and marked once the produce succeeds.
+	OnPermanentErrorDeadLetter bool `mapstructure:"-"`
+}
+
+const onPermanentErrorDeadLetter = "dead_letter"
+
+// DeadLetterConfig configures the dead-letter topic used when
+// message_marking.on_permanent_error is dead_letter. The producer connects
+// with the receiver's client settings.
+type DeadLetterConfig struct {
+	// Topic is the topic that permanently failed records are produced to.
+	// When empty, the source topic name with a ".dlq" suffix is used.
+	Topic string `mapstructure:"topic"`
+
+	// Timeout bounds how long producing one record may take, including
+	// retries. A record whose produce fails is not marked. Must be at least 1s.
+	Timeout time.Duration `mapstructure:"timeout"`
+
+	// Producer holds the producer settings for the dead-letter topic.
+	Producer configkafka.ProducerConfig `mapstructure:"producer"`
+
+	_ struct{} // avoids unkeyed_literal_initialization.
+}
+
+// topicFor returns the dead-letter topic for a record from sourceTopic.
+func (c DeadLetterConfig) topicFor(sourceTopic string) string {
+	if c.Topic != "" {
+		return c.Topic
+	}
+	return sourceTopic + ".dlq"
 }
 
 // PartitionProcessing controls optional independent processing of assigned

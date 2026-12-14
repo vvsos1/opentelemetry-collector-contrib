@@ -118,9 +118,13 @@ The following settings can be optionally configured:
 - `message_marking`:
   - `after`: (default = false) If true, the messages are marked after the pipeline execution
   - `on_error`: (default = false) If true, mark messages with retryable failures. When `error_backoff` is enabled, the receiver retries before it applies the marking settings. If the message stays unmarked, the receiver retries it on the next poll. Without `error_backoff`, an unmarked message pauses the partition until a rebalance.
-  - `on_permanent_error`: (default = value of `on_error`) If true, mark messages with only permanent failures. These messages skip `error_backoff`. If the message stays unmarked, the partition stays paused until a rebalance.
+  - `on_permanent_error`: (default = value of `on_error`) If true, mark messages with only permanent failures. These messages skip `error_backoff`. If the message stays unmarked, the partition stays paused until a rebalance. Set to `dead_letter` to produce these messages to a dead-letter topic and mark them once the produce succeeds. See `dead_letter`. Requires `after` to be true.
 
   When `after` is true and a message has both kinds of failure, the receiver applies `error_backoff` if enabled and marks the message only if both settings allow it.
+- `dead_letter`: Used when `message_marking.on_permanent_error` is `dead_letter`. A message with only permanent failures is produced with its original key, value, and headers, plus `otel.dlq.source.topic`, `otel.dlq.source.partition`, `otel.dlq.source.offset`, `otel.dlq.source.timestamp` (Unix milliseconds), and `otel.dlq.error` (truncated to 1 KiB). If the produce fails, the message is not marked, whatever `on_error` says: it is retried with `error_backoff` if enabled, otherwise its partition is paused. The producer connects with the receiver's client settings.
+  - `topic` (default = `<source topic>.dlq`): Topic to produce the messages to.
+  - `timeout` (default = 10s): Maximum time to produce one message, including retries. Must be at least 1s.
+  - `producer`: Producer settings, as in the Kafka exporter's `producer`. `required_acks` defaults to `-1` (all in-sync replicas).
 - `partition_processing`:
   - `independent` (default = false): Process each assigned topic partition sequentially in its own worker so a blocked partition does not block polling healthy partitions. Requires `autocommit.enable` to be true.
   - `max_prefetch`:

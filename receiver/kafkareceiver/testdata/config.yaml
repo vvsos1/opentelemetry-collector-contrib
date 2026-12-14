@@ -63,6 +63,27 @@ kafka/message_marking_on_permanent_error_inherited:
     after: true
     on_error: true
 
+kafka/message_marking_dead_letter:
+  message_marking:
+    after: true
+    on_permanent_error: dead_letter
+  dead_letter:
+    topic: failed_records
+    timeout: 5s
+    producer:
+      compression: zstd
+
+kafka/message_marking_dead_letter_without_after:
+  message_marking:
+    on_permanent_error: dead_letter
+
+kafka/message_marking_dead_letter_short_timeout:
+  message_marking:
+    after: true
+    on_permanent_error: dead_letter
+  dead_letter:
+    timeout: 500ms
+
 kafka/regex_topic_with_exclusion:
   logs:
     topics:

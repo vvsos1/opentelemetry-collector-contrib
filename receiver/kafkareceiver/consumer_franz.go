@@ -6,6 +6,7 @@ package kafkareceiver // import "github.com/open-telemetry/opentelemetry-collect
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"net"
 	"sync"
@@ -64,6 +65,10 @@ type franzConsumer struct {
 	client      *kgo.Client
 	obsrecv     *receiverhelper.ObsReport
 	assignments map[topicPartition]*pc
+
+	// deadLetter produces permanently failed records when
+	// message_marking.on_permanent_error is dead_letter. nil otherwise.
+	deadLetter *kgo.Client
 
 	// assignmentsSnapshot is an immutable snapshot published by assignment
 	// lifecycle hooks. This allows readers to use the snapshot without
@@ -276,6 +281,21 @@ func (c *franzConsumer) Start(ctx context.Context, host component.Host) error {
 
 	if !c.config.ClientConfig.UseLeaderEpoch {
 		opts = append(opts, kgo.AdjustFetchOffsetsFn(makeClearLeaderEpochAdjuster()))
+	}
+
+	if c.config.MessageMarking.OnPermanentErrorDeadLetter {
+		c.deadLetter, err = kafka.NewFranzSyncProducer(
+			ctx,
+			host,
+			c.config.ClientConfig,
+			c.config.DeadLetter.Producer,
+			c.config.DeadLetter.Timeout,
+			c.settings.Logger,
+			kgo.RecordDeliveryTimeout(c.config.DeadLetter.Timeout),
+		)
+		if err != nil {
+			return fmt.Errorf("failed to create dead-letter producer: %w", err)
+		}
 	}
 
 	// Create franz-go consumer client
@@ -613,6 +633,11 @@ func (c *franzConsumer) triggerShutdown() bool {
 		if client != nil {
 			client.Close()
 		}
+		// Close after the consumer, whose revocation waits for in-flight
+		// records that may still be producing to the dead-letter topic.
+		if c.deadLetter != nil {
+			c.deadLetter.Close()
+		}
 	}
 	return true
 }
@@ -905,6 +930,10 @@ func (c *franzConsumer) processRecord(pc *pc, record *kgo.Record) (skipped bool,
 			)
 		}
 
+		if c.deadLetter != nil && isEntirelyPermanent(err) && pc.ctx.Err() == nil {
+			return false, c.produceDeadLetter(pc, record, err)
+		}
+
 		if c.config.MessageMarking.After && !c.shouldMarkOnError(pc, err) {
 			// Only return an error if messages are marked after successful processing.
 			return false, err
@@ -915,6 +944,37 @@ func (c *franzConsumer) processRecord(pc *pc, record *kgo.Record) (skipped bool,
 		)
 		return true, nil
 	}
+}
+
+// produceDeadLetter produces record unchanged to the dead-letter topic, with
+// headers that describe where it came from and why it failed. It returns nil
+// when the produce succeeds, so the record is marked like a processed one.
+// Otherwise it returns a retryable error, so the record is not marked whatever
+// message_marking.on_error says: it is rewound by error_backoff or its
+// partition is paused.
+func (c *franzConsumer) produceDeadLetter(pc *pc, record *kgo.Record, cause error) error {
+	dl := newDeadLetterRecord(c.config.DeadLetter.topicFor(record.Topic), record, cause)
+	if err := c.deadLetter.ProduceSync(pc.ctx, dl).FirstErr(); err != nil {
+		c.telemetryBuilder.KafkaReceiverDeadLetterProduceFailed.Add(
+			context.Background(), 1, metric.WithAttributeSet(pc.attrs),
+		)
+		pc.logger.Error("failed to produce record to the dead-letter topic, leaving it unmarked",
+			zap.Error(err),
+			zap.NamedError("cause", cause),
+			zap.String("dead_letter_topic", dl.Topic),
+			zap.Int64("offset", record.Offset),
+		)
+		return fmt.Errorf("failed to produce record to dead-letter topic %q: %w", dl.Topic, err)
+	}
+	c.telemetryBuilder.KafkaReceiverRecordsDeadLettered.Add(
+		context.Background(), 1, metric.WithAttributeSet(pc.attrs),
+	)
+	pc.logger.Warn("produced permanently failed record to the dead-letter topic",
+		zap.Error(cause),
+		zap.String("dead_letter_topic", dl.Topic),
+		zap.Int64("offset", record.Offset),
+	)
+	return nil
 }
 
 // The methods below implement the relevant franz-go hook interfaces
